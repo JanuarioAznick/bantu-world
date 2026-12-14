@@ -26,6 +26,7 @@ class TranslatorScreen extends StatefulWidget {
 class _TranslatorScreenState extends State<TranslatorScreen> {
   final TextEditingController _inputController = TextEditingController();
   bool _isVoiceListening = false;
+  List<AutocompleteSuggestion> _suggestions = const [];
 
   @override
   void initState() {
@@ -44,6 +45,36 @@ class _TranslatorScreenState extends State<TranslatorScreen> {
   void dispose() {
     _inputController.dispose();
     super.dispose();
+  }
+
+  void _updateAutocomplete(String text) {
+    final next = widget.controller.getAutocomplete(text);
+    setState(() => _suggestions = next);
+  }
+
+  void _applyAutocompleteSuggestion(AutocompleteSuggestion suggestion) {
+    final current = _inputController.text;
+    final parts = current.trimRight().split(RegExp(r'\s+'));
+    if (parts.isEmpty) {
+      _inputController.text = '${suggestion.word} ';
+    } else {
+      parts[parts.length - 1] = suggestion.word;
+      _inputController.text = '${parts.join(' ')} ';
+    }
+    _inputController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _inputController.text.length),
+    );
+    setState(() => _suggestions = const []);
+    _translateNow();
+  }
+
+  void _applyDidYouMean(String corrected) {
+    _inputController.text = corrected;
+    _inputController.selection = TextSelection.fromPosition(
+      TextPosition(offset: corrected.length),
+    );
+    setState(() => _suggestions = const []);
+    _translateNow();
   }
 
   void _translateNow() {
@@ -96,7 +127,7 @@ class _TranslatorScreenState extends State<TranslatorScreen> {
           action: SnackBarAction(
             label: 'Estúdio Voz',
             textColor: BantuColors.goldBright,
-            onPressed: () => widget.controller.setTab(2),
+            onPressed: () => widget.controller.openOtherService(0),
           ),
         ),
       );
@@ -399,17 +430,99 @@ class _TranslatorScreenState extends State<TranslatorScreen> {
                   controller: _inputController,
                   minLines: 3,
                   maxLines: 5,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (val) {
+                    _updateAutocomplete(val);
+                    if (val.trim().length >= 3) {
+                      widget.controller.runTranslation(val);
+                    }
+                  },
                   decoration: InputDecoration(
                     hintText: widget.controller.direction ==
                             TranslationDirection.localToGlobal
-                        ? 'Escreva ou fale em ${lang.name} (ex: versículo bíblico ou frase)...'
+                        ? 'Escreva ou fale em ${lang.name} (mesmo com falhas de escrita)...'
                         : widget.controller.direction ==
                                 TranslationDirection.portugueseToLocal
                             ? 'Escreva em Português para traduzir para ${lang.name}...'
                             : 'Write in English to translate into ${lang.name}...',
                   ),
                 ),
+
+                // Smart Typo-Tolerant Autocomplete Strip
+                if (_suggestions.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF0D2116)
+                          : BantuColors.translatorBlueSoft,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isDark
+                            ? BantuColors.hcAccent
+                            : BantuColors.translatorBlue
+                                .withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.auto_fix_high_rounded,
+                              size: 15,
+                              color: isDark
+                                  ? BantuColors.hcAccent
+                                  : BantuColors.translatorBlue,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'AUTOCOMPLETE INTELIGENTE (TOQUE PARA COMPLETAR)',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  color: isDark
+                                      ? BantuColors.hcAccent
+                                      : BantuColors.translatorBlue,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: _suggestions.map((s) {
+                            return ActionChip(
+                              avatar: Icon(
+                                s.isFuzzyCorrection
+                                    ? Icons.spellcheck_rounded
+                                    : Icons.add_circle_outline_rounded,
+                                size: 16,
+                                color: s.isFuzzyCorrection
+                                    ? BantuColors.sunsetOrange
+                                    : BantuColors.translatorBlue,
+                              ),
+                              label: Text(
+                                '${s.word} • ${s.portugueseMeaning}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                              ),
+                              onPressed: () =>
+                                  _applyAutocompleteSuggestion(s),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
 
                 // Quick 1-tap example chips in the selected Mozambican language
@@ -638,6 +751,21 @@ class _TranslatorScreenState extends State<TranslatorScreen> {
             result: result,
             controller: widget.controller,
             onSpeak: _speakWithFeedback,
+            onApplyDidYouMean: _applyDidYouMean,
+            onSwitchDetectedLanguage: (detectedCode) {
+              if (detectedCode == 'pt') {
+                widget.controller
+                    .setDirection(TranslationDirection.portugueseToLocal);
+              } else if (detectedCode == 'en') {
+                widget.controller
+                    .setDirection(TranslationDirection.englishToLocal);
+              } else {
+                widget.controller.setSelectedLanguage(detectedCode);
+                widget.controller
+                    .setDirection(TranslationDirection.localToGlobal);
+              }
+              _translateNow();
+            },
           )
         : Container(
             padding: const EdgeInsets.all(24),
@@ -672,8 +800,8 @@ class _TranslatorScreenState extends State<TranslatorScreen> {
             _EditorialHeroCard(
               controller: widget.controller,
               resp: resp,
-              onOpenBible: () => widget.controller.setTab(1),
-              onOpenVoice: () => widget.controller.setTab(2),
+              onOpenBible: () => widget.controller.setTab(2),
+              onOpenVoice: () => widget.controller.openOtherService(0),
             ),
             SizedBox(height: resp.isWide ? 26 : 20),
 
@@ -917,11 +1045,15 @@ class _TranslationOutputCard extends StatelessWidget {
   final TranslationResult result;
   final AppController controller;
   final Future<void> Function(String text, {bool english}) onSpeak;
+  final ValueChanged<String> onApplyDidYouMean;
+  final ValueChanged<String> onSwitchDetectedLanguage;
 
   const _TranslationOutputCard({
     required this.result,
     required this.controller,
     required this.onSpeak,
+    required this.onApplyDidYouMean,
+    required this.onSwitchDetectedLanguage,
   });
 
   @override
@@ -953,6 +1085,147 @@ class _TranslationOutputCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Friendly "Será que queria dizer...?" Typo-Tolerance Banner
+          if (result.didYouMeanText != null &&
+              result.spellingCorrections.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? BantuColors.hcAccent.withValues(alpha: 0.14)
+                    : BantuColors.bibleAmberSoft,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isDark
+                      ? BantuColors.hcAccent
+                      : BantuColors.bibleAmber.withValues(alpha: 0.55),
+                  width: 1.4,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.lightbulb_rounded,
+                        size: 18,
+                        color: isDark
+                            ? BantuColors.hcAccent
+                            : BantuColors.bibleAmber,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Será que queria dizer:',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: isDark
+                                ? BantuColors.hcAccent
+                                : BantuColors.bibleAmber,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '“${result.didYouMeanText!}”',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: result.spellingCorrections.map((c) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surface,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${c.typedWord} → ${c.suggestedWord}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: () => onApplyDidYouMean(result.didYouMeanText!),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.check_rounded, size: 17),
+                    label: const Text('Sim, corrigir e usar esta escrita'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Detected Different Language Suggestion Banner
+          if (result.perceivedLanguage != null &&
+              result.perceivedLanguage!.confidence >= 0.55 &&
+              result.perceivedLanguage!.detectedCode !=
+                  controller.selectedLanguageCode &&
+              ((result.direction == TranslationDirection.localToGlobal &&
+                      result.perceivedLanguage!.detectedCode !=
+                          controller.selectedLanguageCode) ||
+                  (result.direction != TranslationDirection.localToGlobal &&
+                      result.perceivedLanguage!.isLocalMozambican))) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? BantuColors.hcGreen.withValues(alpha: 0.14)
+                    : BantuColors.mintSoft,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    'Idioma percebido: ${result.perceivedLanguage!.detectedName} (${(result.perceivedLanguage!.confidence * 100).round()}%)',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: isDark
+                          ? BantuColors.hcGreen
+                          : BantuColors.forestDeep,
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => onSwitchDetectedLanguage(
+                      result.perceivedLanguage!.detectedCode,
+                    ),
+                    child: Text(
+                      'Traduzir de ${result.perceivedLanguage!.detectedName}',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,

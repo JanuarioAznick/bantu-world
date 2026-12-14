@@ -215,7 +215,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 onPressed: () {
                   widget.controller.setSelectedLanguage(lang.code);
                   widget.controller.runTranslation(lang.quickExamples.first);
-                  widget.controller.setTab(0);
+                  widget.controller.setTab(3);
                 },
                 icon: const Icon(Icons.north_east_rounded, size: 16),
                 label: const Text('Traduzir'),

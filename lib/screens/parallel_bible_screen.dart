@@ -1233,7 +1233,7 @@ class _ParallelPassageCard extends StatelessWidget {
                   onPressed: () {
                     controller.setDirection(TranslationDirection.localToGlobal);
                     controller.runTranslation(passage.localText);
-                    controller.setTab(0);
+                    controller.setTab(3);
                   },
                   icon: Icon(
                     Icons.north_east_rounded,

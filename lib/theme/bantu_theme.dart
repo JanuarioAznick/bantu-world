@@ -13,9 +13,18 @@ class BantuColors {
 
   // Logo amber / flame / sunset accents
   static const Color goldBright = Color(0xFFFFB800);
+  static const Color bibleAmber = Color(0xFFD1820A);
+  static const Color bibleAmberSoft = Color(0xFFFFF4DF);
   static const Color sunsetOrange = Color(0xFFF35B1A);
   static const Color flameRed = Color(0xFFD9261C);
   static const Color peachSoft = Color(0xFFFFF0E6);
+
+  // Service category signature accents (from BantuWorld service architecture)
+  static const Color dictionaryGreen = Color(0xFF0E6B2B);
+  static const Color translatorBlue = Color(0xFF155CA9);
+  static const Color translatorBlueSoft = Color(0xFFE7F1FC);
+  static const Color servicesPurple = Color(0xFF6C1E7E);
+  static const Color servicesPurpleSoft = Color(0xFFF5E9F8);
 
   // Fashionable warm editorial neutrals (inspired by reference video)
   static const Color creamBackground = Color(0xFFFAF8F3);

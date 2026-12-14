@@ -819,7 +819,7 @@ class _VoiceTrainerScreenState extends State<VoiceTrainerScreen>
                             languageCode: pattern.languageCode,
                             voiceMode: VoiceInputLanguage.autoDetect,
                           );
-                          widget.controller.setTab(2);
+                          widget.controller.openOtherService(0);
                         },
                         style: FilledButton.styleFrom(
                           visualDensity: VisualDensity.compact,

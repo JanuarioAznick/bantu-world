@@ -160,6 +160,74 @@ class ParallelBookPassage {
       );
 }
 
+class WordCorrection {
+  final String typedWord;
+  final String suggestedWord;
+  final String portugueseMeaning;
+  final String englishMeaning;
+  final double similarity;
+
+  const WordCorrection({
+    required this.typedWord,
+    required this.suggestedWord,
+    required this.portugueseMeaning,
+    required this.englishMeaning,
+    required this.similarity,
+  });
+}
+
+class AutocompleteSuggestion {
+  final String word;
+  final String languageCode;
+  final String languageName;
+  final String portugueseMeaning;
+  final String englishMeaning;
+  final String? phoneticHint;
+  final double score;
+  final bool isFuzzyCorrection;
+
+  const AutocompleteSuggestion({
+    required this.word,
+    required this.languageCode,
+    required this.languageName,
+    required this.portugueseMeaning,
+    required this.englishMeaning,
+    this.phoneticHint,
+    required this.score,
+    this.isFuzzyCorrection = false,
+  });
+}
+
+class LanguageDetectionCandidate {
+  final String languageCode;
+  final String languageName;
+  final double confidence;
+  final List<String> matchedTokens;
+
+  const LanguageDetectionCandidate({
+    required this.languageCode,
+    required this.languageName,
+    required this.confidence,
+    this.matchedTokens = const [],
+  });
+}
+
+class LanguagePerceptionResult {
+  final String detectedCode;
+  final String detectedName;
+  final double confidence;
+  final bool isLocalMozambican;
+  final List<LanguageDetectionCandidate> topCandidates;
+
+  const LanguagePerceptionResult({
+    required this.detectedCode,
+    required this.detectedName,
+    required this.confidence,
+    required this.isLocalMozambican,
+    this.topCandidates = const [],
+  });
+}
+
 class TranslationResult {
   final String sourceText;
   final String sourceLanguageName;
@@ -175,6 +243,9 @@ class TranslationResult {
   final DateTime timestamp;
   final TranslationDirection direction;
   final bool usedTrainedPattern;
+  final String? didYouMeanText;
+  final List<WordCorrection> spellingCorrections;
+  final LanguagePerceptionResult? perceivedLanguage;
 
   const TranslationResult({
     required this.sourceText,
@@ -191,6 +262,9 @@ class TranslationResult {
     required this.timestamp,
     required this.direction,
     this.usedTrainedPattern = false,
+    this.didYouMeanText,
+    this.spellingCorrections = const [],
+    this.perceivedLanguage,
   });
 }
 
@@ -204,6 +278,8 @@ class TranscriptEntry {
   final String localText;
   final String languageCode;
   final DateTime createdAt;
+  final String? elapsedLabel;
+  final String? speakerTag;
   final bool isDemo;
   final bool usedTrainedPattern;
 
@@ -217,6 +293,8 @@ class TranscriptEntry {
     required this.localText,
     required this.languageCode,
     required this.createdAt,
+    this.elapsedLabel,
+    this.speakerTag,
     this.isDemo = false,
     this.usedTrainedPattern = false,
   });
@@ -283,6 +361,82 @@ class VoiceReadingPattern {
             .map((e) => e.toString())
             .toList(),
         updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
+            DateTime.now(),
+      );
+}
+
+/// Registered BantuWorld user account profile persisted locally (and ready to
+/// connect to a remote auth backend like Firebase or Supabase).
+class UserProfile {
+  final String id;
+  final String fullName;
+  final String emailOrPhone;
+  final String passwordHash;
+  final String province;
+  final String preferredLanguageCode;
+  final String role; // Estudante, Tradutor, Comunidade, Visitante
+  final DateTime createdAt;
+
+  const UserProfile({
+    required this.id,
+    required this.fullName,
+    required this.emailOrPhone,
+    required this.passwordHash,
+    required this.province,
+    required this.preferredLanguageCode,
+    required this.role,
+    required this.createdAt,
+  });
+
+  String get initials {
+    final parts =
+        fullName.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'BW';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  UserProfile copyWith({
+    String? fullName,
+    String? emailOrPhone,
+    String? province,
+    String? preferredLanguageCode,
+    String? role,
+  }) {
+    return UserProfile(
+      id: id,
+      fullName: fullName ?? this.fullName,
+      emailOrPhone: emailOrPhone ?? this.emailOrPhone,
+      passwordHash: passwordHash,
+      province: province ?? this.province,
+      preferredLanguageCode:
+          preferredLanguageCode ?? this.preferredLanguageCode,
+      role: role ?? this.role,
+      createdAt: createdAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fullName': fullName,
+        'emailOrPhone': emailOrPhone,
+        'passwordHash': passwordHash,
+        'province': province,
+        'preferredLanguageCode': preferredLanguageCode,
+        'role': role,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
+        id: json['id'] as String,
+        fullName: json['fullName'] as String,
+        emailOrPhone: json['emailOrPhone'] as String,
+        passwordHash: json['passwordHash'] as String? ?? '',
+        province: json['province'] as String? ?? 'Maputo',
+        preferredLanguageCode:
+            json['preferredLanguageCode'] as String? ?? 'tso',
+        role: json['role'] as String? ?? 'Comunidade',
+        createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
             DateTime.now(),
       );
 }

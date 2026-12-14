@@ -5,27 +5,47 @@ import '../theme/bantu_theme.dart';
 import '../widgets/accessibility_sheet.dart';
 import '../widgets/bantu_logo.dart';
 import '../widgets/responsive_layout.dart';
-import 'explore_screen.dart';
+import '../widgets/user_auth_sheet.dart';
+import 'dictionary_screen.dart';
+import 'other_services_screen.dart';
 import 'parallel_bible_screen.dart';
+import 'services_hub_screen.dart';
 import 'translator_screen.dart';
-import 'voice_studio_screen.dart';
-import 'voice_trainer_screen.dart';
 
-/// Adaptive Main Shell:
-/// - Compact/Mobile (< 740px): Responsive AppBar + floating pill bottom navigation
-/// - Tablet/Desktop (>= 740px): Branded side NavigationRail (extended on desktop)
-///   + centered content frame with zero overflow across all orientations & text scales.
+/// Adaptive Main Shell aligned with the BantuWorld Service Architecture:
+/// 0: Serviços (Hub) | 1: Dicionário | 2: Bíblia | 3: Tradutor | 4: Outros Serviços
+/// Includes persistent User Account/Registration button & Accessibility button.
 class HomeShell extends StatelessWidget {
   final AppController controller;
 
   const HomeShell({super.key, required this.controller});
 
   static const _destinations = [
-    (icon: Icons.translate_rounded, label: 'Traduzir'),
-    (icon: Icons.menu_book_rounded, label: 'Bíblia'),
-    (icon: Icons.mic_rounded, label: 'Voz'),
-    (icon: Icons.school_rounded, label: 'Treinar'),
-    (icon: Icons.explore_rounded, label: 'Explorar'),
+    (
+      icon: Icons.home_rounded,
+      label: 'Início',
+      accent: BantuColors.sunsetOrange,
+    ),
+    (
+      icon: Icons.menu_book_outlined,
+      label: 'Dicionário',
+      accent: BantuColors.dictionaryGreen,
+    ),
+    (
+      icon: Icons.auto_stories_rounded,
+      label: 'Bíblia',
+      accent: BantuColors.bibleAmber,
+    ),
+    (
+      icon: Icons.translate_rounded,
+      label: 'Tradutor',
+      accent: BantuColors.translatorBlue,
+    ),
+    (
+      icon: Icons.grid_view_rounded,
+      label: 'Outros',
+      accent: BantuColors.servicesPurple,
+    ),
   ];
 
   @override
@@ -36,15 +56,16 @@ class HomeShell extends StatelessWidget {
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark;
         final resp = BantuResponsive.of(context);
+        final user = controller.currentUser;
 
         final pages = IndexedStack(
           index: controller.selectedTab,
           children: [
-            TranslatorScreen(controller: controller),
+            ServicesHubScreen(controller: controller),
+            DictionaryScreen(controller: controller),
             ParallelBibleScreen(controller: controller),
-            VoiceStudioScreen(controller: controller),
-            VoiceTrainerScreen(controller: controller),
-            ExploreScreen(controller: controller),
+            TranslatorScreen(controller: controller),
+            OtherServicesScreen(controller: controller),
           ],
         );
 
@@ -79,17 +100,89 @@ class HomeShell extends StatelessWidget {
         }
 
         // Compact & Mobile adaptive layout
-        final hideAccessibleLabel = resp.isTightLayout;
+        final hideChipLabels = resp.isTightLayout;
         return Scaffold(
           appBar: AppBar(
             toolbarHeight: resp.isShortLandscape ? 54 : 66,
-            titleSpacing: resp.isCompact ? 14 : 20,
+            titleSpacing: resp.isCompact ? 12 : 18,
             title: BantuLogoBadge(
-              size: resp.isCompact || resp.isShortLandscape ? 36 : 42,
+              size: resp.isCompact || resp.isShortLandscape ? 34 : 40,
               showWordmark: true,
               showTagline: !resp.isTightLayout && !resp.isShortLandscape,
             ),
             actions: [
+              // User Account / Registration Avatar Pill
+              Semantics(
+                button: true,
+                label: user != null
+                    ? 'Abrir perfil de ${user.fullName}'
+                    : 'Entrar ou criar conta',
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => UserAuthSheet.show(
+                      context,
+                      controller,
+                      startInRegisterMode: user == null,
+                    ),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: hideChipLabels ? 8 : 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient:
+                            user != null ? BantuColors.brandGradient : null,
+                        color: user != null
+                            ? null
+                            : (isDark
+                                ? BantuColors.hcGreen.withValues(alpha: 0.16)
+                                : BantuColors.peachSoft),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: user != null
+                              ? Colors.transparent
+                              : BantuColors.sunsetOrange.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            user != null
+                                ? Icons.verified_user_rounded
+                                : Icons.person_add_alt_1_rounded,
+                            size: 17,
+                            color: user != null
+                                ? Colors.white
+                                : (isDark
+                                    ? BantuColors.hcAccent
+                                    : BantuColors.sunsetOrange),
+                          ),
+                          if (!hideChipLabels) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              user != null ? user.initials : 'Conta',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: user != null
+                                    ? Colors.white
+                                    : (isDark
+                                        ? BantuColors.hcAccent
+                                        : BantuColors.sunsetOrange),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Accessibility Quick Button
               Semantics(
                 button: true,
                 label: 'Abrir opções de acessibilidade',
@@ -100,8 +193,8 @@ class HomeShell extends StatelessWidget {
                     onTap: () => AccessibilitySheet.show(context, controller),
                     child: Container(
                       padding: EdgeInsets.symmetric(
-                        horizontal: hideAccessibleLabel ? 10 : 12,
-                        vertical: 8,
+                        horizontal: hideChipLabels ? 8 : 10,
+                        vertical: 7,
                       ),
                       decoration: BoxDecoration(
                         color: isDark
@@ -115,30 +208,12 @@ class HomeShell extends StatelessWidget {
                                   .withValues(alpha: 0.35),
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.accessibility_new_rounded,
-                            size: 19,
-                            color: isDark
-                                ? BantuColors.hcAccent
-                                : BantuColors.forestDeep,
-                          ),
-                          if (!hideAccessibleLabel) ...[
-                            const SizedBox(width: 5),
-                            Text(
-                              'Acessível',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: isDark
-                                    ? BantuColors.hcAccent
-                                    : BantuColors.forestDeep,
-                              ),
-                            ),
-                          ],
-                        ],
+                      child: Icon(
+                        Icons.accessibility_new_rounded,
+                        size: 18,
+                        color: isDark
+                            ? BantuColors.hcAccent
+                            : BantuColors.forestDeep,
                       ),
                     ),
                   ),
@@ -159,7 +234,7 @@ class HomeShell extends StatelessWidget {
                   top: false,
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 480),
+                      constraints: const BoxConstraints(maxWidth: 500),
                       child: Container(
                         padding: EdgeInsets.symmetric(
                           horizontal: resp.isCompact ? 6 : 8,
@@ -198,6 +273,7 @@ class HomeShell extends StatelessWidget {
                               child: _NavPillItem(
                                 icon: d.icon,
                                 label: d.label,
+                                accentColor: d.accent,
                                 selected: selected,
                                 showLabel: showPillLabel,
                                 compact: resp.isCompact || resp.isShortLandscape,
@@ -233,6 +309,7 @@ class _BantuSideRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final railWidth = extended ? 248.0 : 88.0;
+    final user = controller.currentUser;
 
     return Container(
       width: railWidth,
@@ -291,10 +368,8 @@ class _BantuSideRail extends StatelessWidget {
                         vertical: 13,
                       ),
                       decoration: BoxDecoration(
-                        gradient:
-                            selected ? BantuColors.warmAccentGradient : null,
                         color: selected
-                            ? null
+                            ? item.accent
                             : Colors.white.withValues(alpha: 0.04),
                         borderRadius: BorderRadius.circular(18),
                       ),
@@ -345,11 +420,79 @@ class _BantuSideRail extends StatelessWidget {
               },
             ),
           ),
+
+          // Account / Registration Shortcut in Rail
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              extended ? 14 : 12,
+              8,
+              extended ? 14 : 12,
+              8,
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => UserAuthSheet.show(
+                context,
+                controller,
+                startInRegisterMode: user == null,
+              ),
+              child: Container(
+                width: double.infinity,
+                padding: EdgeInsets.symmetric(
+                  horizontal: extended ? 14 : 0,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
+                  gradient: BantuColors.warmAccentGradient,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: extended
+                    ? Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            user != null
+                                ? Icons.person_rounded
+                                : Icons.person_add_alt_1_rounded,
+                            color: Colors.white,
+                            size: 19,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              user != null ? user.fullName : 'Criar Conta',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Tooltip(
+                        message: user != null ? user.fullName : 'Criar Conta',
+                        child: Center(
+                          child: Icon(
+                            user != null
+                                ? Icons.person_rounded
+                                : Icons.person_add_alt_1_rounded,
+                            color: Colors.white,
+                            size: 21,
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+          ),
+
           // Bottom Accessibility Shortcut inside Side Rail
           Padding(
             padding: EdgeInsets.fromLTRB(
               extended ? 14 : 12,
-              12,
+              4,
               extended ? 14 : 12,
               18,
             ),
@@ -363,7 +506,7 @@ class _BantuSideRail extends StatelessWidget {
                   width: double.infinity,
                   padding: EdgeInsets.symmetric(
                     horizontal: extended ? 14 : 0,
-                    vertical: 12,
+                    vertical: 11,
                   ),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.12),
@@ -431,8 +574,10 @@ class _WideTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final lang = controller.selectedLanguage;
+    final user = controller.currentUser;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       decoration: BoxDecoration(
         color: theme.scaffoldBackgroundColor,
         border: Border(
@@ -441,35 +586,62 @@ class _WideTopBar extends StatelessWidget {
           ),
         ),
       ),
-      child: Row(
-        children: [
-          if (showBrand) ...[
-            const BantuLogoBadge(size: 34, showWordmark: true),
-            const SizedBox(width: 16),
-          ],
-          Expanded(
-            child: Text(
-              'Língua activa: ${lang.name} (${lang.region}) • ${controller.allPassages.length} passagens no corpus',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compactTopBar = constraints.maxWidth < 800;
+          return Row(
+            children: [
+              if (showBrand && !compactTopBar) ...[
+                const BantuLogoBadge(size: 32, showWordmark: true),
+                const SizedBox(width: 14),
+              ],
+              Expanded(
+                child: Text(
+                  '${lang.name} (${lang.region}) • ${controller.dictionaryEntriesForLanguage(lang.code).length} palavras • ${controller.allPassages.length} versículos',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          OutlinedButton.icon(
-            onPressed: () => AccessibilitySheet.show(context, controller),
-            icon: const Icon(Icons.accessibility_new_rounded, size: 18),
-            label: const Text('Acessível'),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+              const SizedBox(width: 10),
+              FilledButton.tonalIcon(
+                onPressed: () => UserAuthSheet.show(
+                  context,
+                  controller,
+                  startInRegisterMode: user == null,
+                ),
+                icon: Icon(
+                  user != null
+                      ? Icons.person_rounded
+                      : Icons.person_add_alt_1_rounded,
+                  size: 17,
+                ),
+                label: Text(
+                  user != null
+                      ? user.initials
+                      : (compactTopBar ? 'Conta' : 'Entrar / Registar'),
+                ),
               ),
-            ),
-          ),
-        ],
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () => AccessibilitySheet.show(context, controller),
+                icon: const Icon(Icons.accessibility_new_rounded, size: 17),
+                label: Text(compactTopBar ? 'A+' : 'Acessível'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -478,6 +650,7 @@ class _WideTopBar extends StatelessWidget {
 class _NavPillItem extends StatelessWidget {
   final IconData icon;
   final String label;
+  final Color accentColor;
   final bool selected;
   final bool showLabel;
   final bool compact;
@@ -486,6 +659,7 @@ class _NavPillItem extends StatelessWidget {
   const _NavPillItem({
     required this.icon,
     required this.label,
+    required this.accentColor,
     required this.selected,
     required this.showLabel,
     required this.compact,
@@ -504,11 +678,11 @@ class _NavPillItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 8 : 12,
+            horizontal: compact ? 8 : 11,
             vertical: compact ? 8 : 10,
           ),
           decoration: BoxDecoration(
-            gradient: selected ? BantuColors.warmAccentGradient : null,
+            color: selected ? accentColor : null,
             borderRadius: BorderRadius.circular(18),
           ),
           child: Row(
@@ -521,7 +695,7 @@ class _NavPillItem extends StatelessWidget {
                 color: selected ? Colors.white : Colors.white70,
               ),
               if (showLabel) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 Flexible(
                   child: Text(
                     label,
@@ -529,7 +703,7 @@ class _NavPillItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),
                   ),

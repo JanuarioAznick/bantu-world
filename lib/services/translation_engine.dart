@@ -356,6 +356,432 @@ class ParallelTranslationEngine {
     return null;
   }
 
+  /// Real-time language perception across all 10 Mozambican languages,
+  /// Portuguese, English, and user-trained voice patterns.
+  static LanguagePerceptionResult detectLanguage({
+    required String input,
+    required List<ParallelBookPassage> allPassages,
+    List<VoiceReadingPattern> trainedPatterns = const [],
+    String? preferredLanguageCode,
+  }) {
+    final trimmed = input.trim();
+    final tokens = _tokens(trimmed);
+    if (tokens.isEmpty) {
+      return const LanguagePerceptionResult(
+        detectedCode: 'auto',
+        detectedName: 'A aguardar voz ou texto',
+        confidence: 0,
+        isLocalMozambican: false,
+      );
+    }
+
+    final normInput = _normalize(trimmed);
+    final List<LanguageDetectionCandidate> candidates = [];
+
+    // 1. Score every Mozambican language
+    for (final lang in MozambicanCorpus.languages) {
+      double score = 0;
+      final List<String> matched = [];
+      final lexicon = buildLexiconForLanguage(
+        lang.code,
+        allPassages,
+        trainedPatterns: trainedPatterns,
+      );
+
+      // Check user-trained voice patterns for this language (strong signal!)
+      for (final pattern
+          in trainedPatterns.where((p) => p.languageCode == lang.code)) {
+        for (final variant in pattern.heardVariants) {
+          final nv = _normalize(variant);
+          if (nv.isEmpty) continue;
+          if (nv == normInput) {
+            score += tokens.length * 1.45;
+            matched.add(pattern.localText);
+          } else {
+            final ov = _tokenOverlap(tokens, _tokens(variant));
+            if (ov >= 0.65) {
+              score += ov * tokens.length * 1.25;
+              matched.add(pattern.localText);
+            }
+          }
+        }
+      }
+
+      // Check parallel Bible & book passages
+      for (final p in allPassages.where((p) => p.languageCode == lang.code)) {
+        final ov = _tokenOverlap(tokens, _tokens(p.localText));
+        if (ov >= 0.55) {
+          score += ov * 1.3;
+        }
+      }
+
+      // Check lexicon words (exact + phonetic/fuzzy)
+      for (final tok in tokens) {
+        if (tok.length <= 1) continue;
+        final match = _findLocalMatch(tok, lexicon);
+        if (match != null) {
+          final exact = _normalize(match.localWord) == tok;
+          score += exact ? 1.0 : 0.78;
+          matched.add(match.localWord);
+        }
+      }
+
+      // Small tie-breaker for user's currently selected Mozambican language
+      if (preferredLanguageCode == lang.code && score > 0) {
+        score += 0.12;
+      }
+
+      if (score > 0) {
+        final conf = (score / (tokens.length + 0.45)).clamp(0.25, 0.99);
+        candidates.add(
+          LanguageDetectionCandidate(
+            languageCode: lang.code,
+            languageName: lang.name,
+            confidence: conf,
+            matchedTokens: matched.toSet().toList(),
+          ),
+        );
+      }
+    }
+
+    // 2. Score Portuguese
+    {
+      const ptFunctionWords = {
+        'ola', 'oi', 'bom', 'boa', 'dia', 'tarde', 'noite', 'como', 'esta',
+        'estas', 'obrigado', 'obrigada', 'muito', 'por', 'favor', 'pelo',
+        'pela', 'para', 'com', 'sem', 'que', 'nao', 'sim', 'deus', 'senhor',
+        'amor', 'amou', 'mundo', 'vida', 'paz', 'agua', 'familia', 'amigo',
+        'casa', 'pastor', 'coracao', 'biblia', 'livro', 'hoje', 'amanha',
+        'meu', 'teu', 'nosso', 'porque', 'todo', 'tudo', 'quero', 'preciso',
+      };
+      final ptLexicon = buildLexiconForLanguage(
+        preferredLanguageCode ?? 'tso',
+        allPassages,
+        trainedPatterns: trainedPatterns,
+      );
+      double ptScore = 0;
+      final List<String> ptMatched = [];
+      for (final tok in tokens) {
+        if (ptFunctionWords.contains(tok)) {
+          ptScore += 1.0;
+          ptMatched.add(tok);
+        } else if (_findGlobalMatch(tok, ptLexicon, false) != null) {
+          ptScore += 0.85;
+          ptMatched.add(tok);
+        }
+      }
+      if (ptScore > 0) {
+        candidates.add(
+          LanguageDetectionCandidate(
+            languageCode: 'pt',
+            languageName: 'Português',
+            confidence: (ptScore / (tokens.length + 0.45)).clamp(0.25, 0.99),
+            matchedTokens: ptMatched.toSet().toList(),
+          ),
+        );
+      }
+    }
+
+    // 3. Score English
+    {
+      const enFunctionWords = {
+        'hello', 'hi', 'good', 'morning', 'afternoon', 'evening', 'night',
+        'how', 'are', 'you', 'thank', 'thanks', 'very', 'much', 'please',
+        'for', 'the', 'and', 'with', 'god', 'lord', 'love', 'loved', 'world',
+        'life', 'peace', 'water', 'family', 'friend', 'home', 'house',
+        'shepherd', 'heart', 'bible', 'book', 'today', 'tomorrow', 'my',
+        'your', 'our', 'because', 'want', 'need', 'help', 'yes', 'no',
+      };
+      final enLexicon = buildLexiconForLanguage(
+        preferredLanguageCode ?? 'tso',
+        allPassages,
+        trainedPatterns: trainedPatterns,
+      );
+      double enScore = 0;
+      final List<String> enMatched = [];
+      for (final tok in tokens) {
+        if (enFunctionWords.contains(tok)) {
+          enScore += 1.0;
+          enMatched.add(tok);
+        } else if (_findGlobalMatch(tok, enLexicon, true) != null) {
+          enScore += 0.85;
+          enMatched.add(tok);
+        }
+      }
+      if (enScore > 0) {
+        candidates.add(
+          LanguageDetectionCandidate(
+            languageCode: 'en',
+            languageName: 'English',
+            confidence: (enScore / (tokens.length + 0.45)).clamp(0.25, 0.99),
+            matchedTokens: enMatched.toSet().toList(),
+          ),
+        );
+      }
+    }
+
+    candidates.sort((a, b) => b.confidence.compareTo(a.confidence));
+
+    if (candidates.isEmpty) {
+      final fallbackCode = preferredLanguageCode ?? 'tso';
+      final fallbackLang = MozambicanCorpus.byCode(fallbackCode);
+      return LanguagePerceptionResult(
+        detectedCode: fallbackCode,
+        detectedName: fallbackLang.name,
+        confidence: 0.30,
+        isLocalMozambican: true,
+        topCandidates: const [],
+      );
+    }
+
+    final best = candidates.first;
+    final isLocal = best.languageCode != 'pt' && best.languageCode != 'en';
+    return LanguagePerceptionResult(
+      detectedCode: best.languageCode,
+      detectedName: best.languageName,
+      confidence: best.confidence,
+      isLocalMozambican: isLocal,
+      topCandidates: candidates.take(3).toList(),
+    );
+  }
+
+  /// Typo-tolerant real-time autocomplete suggestions for the word currently
+  /// being typed. Works even when users misspell Bantu or Portuguese words!
+  static List<AutocompleteSuggestion> getAutocompleteSuggestions({
+    required String input,
+    required String languageCode,
+    required List<ParallelBookPassage> allPassages,
+    List<VoiceReadingPattern> trainedPatterns = const [],
+    TranslationDirection direction = TranslationDirection.localToGlobal,
+    int limit = 6,
+  }) {
+    final trimmedRight = input.trimLeft();
+    if (trimmedRight.isEmpty || trimmedRight.endsWith(' ')) return const [];
+    final rawParts = trimmedRight.split(RegExp(r'\s+'));
+    if (rawParts.isEmpty) return const [];
+    final currentRaw = rawParts.last;
+    final normQuery = _normalize(currentRaw);
+    if (normQuery.length < 2) return const [];
+
+    final lang = MozambicanCorpus.byCode(languageCode);
+    final lexicon = buildLexiconForLanguage(
+      languageCode,
+      allPassages,
+      trainedPatterns: trainedPatterns,
+    );
+    final phoneticQuery = _phoneticKey(normQuery);
+
+    final List<AutocompleteSuggestion> results = [];
+    final Set<String> seenWords = {};
+
+    for (final entry in lexicon) {
+      final String candidateWord;
+      final String ptMeaning = entry.portugueseWord.split('/').first.trim();
+      final String enMeaning = entry.englishWord.split('/').first.trim();
+
+      if (direction == TranslationDirection.localToGlobal) {
+        candidateWord = entry.localWord.trim();
+      } else if (direction == TranslationDirection.portugueseToLocal) {
+        candidateWord = ptMeaning;
+      } else {
+        candidateWord = enMeaning;
+      }
+
+      final normCand = _normalize(candidateWord);
+      if (normCand.isEmpty || seenWords.contains(normCand)) continue;
+
+      double score = 0.0;
+      bool isFuzzy = false;
+
+      if (normCand == normQuery) {
+        // Already typed accurately — lower priority than completions, still useful if casing differs
+        score = 0.62;
+      } else if (normCand.startsWith(normQuery)) {
+        score = 0.98 - ((normCand.length - normQuery.length) * 0.01);
+      } else {
+        final phoneticCand = _phoneticKey(normCand);
+        if (phoneticCand.startsWith(phoneticQuery) && phoneticQuery.length >= 2) {
+          score = 0.90;
+          isFuzzy = true;
+        } else if (normCand.contains(normQuery) && normQuery.length >= 3) {
+          score = 0.80;
+        } else if (normQuery.length >= 3) {
+          final sim = _wordSimilarity(normQuery, normCand);
+          if (sim >= 0.62) {
+            score = sim * 0.92;
+            isFuzzy = true;
+          }
+        }
+      }
+
+      if (score > 0.55) {
+        seenWords.add(normCand);
+        results.add(
+          AutocompleteSuggestion(
+            word: candidateWord,
+            languageCode: direction == TranslationDirection.localToGlobal
+                ? languageCode
+                : (direction == TranslationDirection.portugueseToLocal
+                    ? 'pt'
+                    : 'en'),
+            languageName: direction == TranslationDirection.localToGlobal
+                ? lang.name
+                : (direction == TranslationDirection.portugueseToLocal
+                    ? 'Português'
+                    : 'English'),
+            portugueseMeaning: direction == TranslationDirection.localToGlobal
+                ? ptMeaning
+                : entry.localWord,
+            englishMeaning: enMeaning,
+            phoneticHint: entry.phoneticHint,
+            score: score,
+            isFuzzyCorrection: isFuzzy,
+          ),
+        );
+      }
+    }
+
+    results.sort((a, b) => b.score.compareTo(a.score));
+    return results.take(limit).toList();
+  }
+
+  /// Real-time Conference Interpreter:
+  /// - When [speakerSourceCode] is `'auto'`, automatically perceives the spoken
+  ///   language across all 10 Mozambican languages + PT + EN.
+  /// - When [speakerSourceCode] is explicitly chosen by the speaker/operator
+  ///   (e.g. `'tso'`, `'vmw'`, `'pt'`, `'en'`), locks to that source language.
+  /// - Always translates live into the listener's chosen [targetCode]
+  ///   (`'pt'`, `'en'`, `'pt_en'`, or ANY Mozambican language — bridging via PT
+  ///   when translating between two different Mozambican languages!).
+  static TranslationResult interpretRealtime({
+    required String input,
+    required String targetCode,
+    required String fallbackLocalCode,
+    required List<ParallelBookPassage> allPassages,
+    List<VoiceReadingPattern> trainedPatterns = const [],
+    String speakerSourceCode = 'auto',
+  }) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) {
+      return translate(
+        input: '',
+        languageCode: fallbackLocalCode,
+        allPassages: allPassages,
+        trainedPatterns: trainedPatterns,
+      );
+    }
+
+    final detectedPerception = detectLanguage(
+      input: trimmed,
+      allPassages: allPassages,
+      trainedPatterns: trainedPatterns,
+      preferredLanguageCode:
+          speakerSourceCode != 'auto' &&
+                  speakerSourceCode != 'pt' &&
+                  speakerSourceCode != 'en'
+              ? speakerSourceCode
+              : fallbackLocalCode,
+    );
+
+    final bool manualSource = speakerSourceCode != 'auto';
+    final LanguagePerceptionResult perception = manualSource
+        ? LanguagePerceptionResult(
+            detectedCode: speakerSourceCode,
+            detectedName: speakerSourceCode == 'pt'
+                ? 'Português'
+                : (speakerSourceCode == 'en'
+                    ? 'English'
+                    : MozambicanCorpus.byCode(speakerSourceCode).name),
+            confidence: 0.99,
+            isLocalMozambican:
+                speakerSourceCode != 'pt' && speakerSourceCode != 'en',
+            topCandidates: detectedPerception.topCandidates,
+          )
+        : detectedPerception;
+
+    final bool targetIsLocal =
+        targetCode != 'pt' && targetCode != 'en' && targetCode != 'pt_en';
+
+    final String sourceLangForTranslate = perception.isLocalMozambican
+        ? perception.detectedCode
+        : (targetIsLocal ? targetCode : fallbackLocalCode);
+
+    final VoiceInputLanguage modeFromPerception = switch (perception.detectedCode) {
+      'pt' => VoiceInputLanguage.portuguese,
+      'en' => VoiceInputLanguage.english,
+      _ => manualSource
+          ? VoiceInputLanguage.localLanguage
+          : VoiceInputLanguage.autoDetect,
+    };
+
+    final baseResult = translateAuto(
+      input: trimmed,
+      preferredLanguageCode: sourceLangForTranslate,
+      allPassages: allPassages,
+      trainedPatterns: trainedPatterns,
+      voiceMode: modeFromPerception,
+    );
+
+    // Bridge Local Language A -> Portuguese -> Local Language B when listener
+    // selects a different Mozambican language than the speaker!
+    if (targetIsLocal &&
+        perception.isLocalMozambican &&
+        perception.detectedCode != targetCode &&
+        baseResult.portugueseTranslation.isNotEmpty) {
+      final bridged = translate(
+        input: baseResult.portugueseTranslation,
+        languageCode: targetCode,
+        allPassages: allPassages,
+        trainedPatterns: trainedPatterns,
+        direction: TranslationDirection.portugueseToLocal,
+      );
+      final targetLang = MozambicanCorpus.byCode(targetCode);
+      return TranslationResult(
+        sourceText: baseResult.sourceText,
+        sourceLanguageName: perception.detectedName,
+        languageCode: targetCode,
+        portugueseTranslation: baseResult.portugueseTranslation,
+        englishTranslation: baseResult.englishTranslation,
+        localTranslation: bridged.localTranslation,
+        phoneticTranscription: bridged.phoneticTranscription,
+        confidence: ((baseResult.confidence + bridged.confidence) / 2)
+            .clamp(0.55, 0.96),
+        methodLabel:
+            'Intérprete Simultâneo (${perception.detectedName} → PT → ${targetLang.name})',
+        matchedPassage: baseResult.matchedPassage ?? bridged.matchedPassage,
+        matchedWords: [...baseResult.matchedWords, ...bridged.matchedWords],
+        timestamp: DateTime.now(),
+        direction: TranslationDirection.portugueseToLocal,
+        usedTrainedPattern: baseResult.usedTrainedPattern,
+        didYouMeanText: baseResult.didYouMeanText,
+        spellingCorrections: baseResult.spellingCorrections,
+        perceivedLanguage: perception,
+      );
+    }
+
+    return TranslationResult(
+      sourceText: baseResult.sourceText,
+      sourceLanguageName: baseResult.usedTrainedPattern
+          ? baseResult.sourceLanguageName
+          : perception.detectedName,
+      languageCode: targetIsLocal ? targetCode : baseResult.languageCode,
+      portugueseTranslation: baseResult.portugueseTranslation,
+      englishTranslation: baseResult.englishTranslation,
+      localTranslation: baseResult.localTranslation,
+      phoneticTranscription: baseResult.phoneticTranscription,
+      confidence: baseResult.confidence,
+      methodLabel: baseResult.methodLabel,
+      matchedPassage: baseResult.matchedPassage,
+      matchedWords: baseResult.matchedWords,
+      timestamp: baseResult.timestamp,
+      direction: baseResult.direction,
+      usedTrainedPattern: baseResult.usedTrainedPattern,
+      didYouMeanText: baseResult.didYouMeanText,
+      spellingCorrections: baseResult.spellingCorrections,
+      perceivedLanguage: perception,
+    );
+  }
+
   /// Smart Auto-Detection translation — checks user-trained voice reading
   /// patterns FIRST so Mozambican speech transcribed as Portuguese by the OS
   /// is accurately decoded back into the real Mozambican language!
@@ -577,12 +1003,21 @@ class ParallelTranslationEngine {
     }
 
     // 2. Comparative Lexical + Multi-word + Phonetic Fuzzy Alignment
+    //    with built-in typo tolerance ("Será que queria dizer...?")
     final lexicon = buildLexiconForLanguage(
       languageCode,
       allPassages,
       trainedPatterns: trainedPatterns,
     );
     final List<WordAlignment> hits = [];
+    final List<WordCorrection> corrections = [];
+    final List<String> correctedSentenceParts = [];
+    final perception = detectLanguage(
+      input: trimmed,
+      allPassages: allPassages,
+      trainedPatterns: trainedPatterns,
+      preferredLanguageCode: languageCode,
+    );
 
     if (direction == TranslationDirection.localToGlobal) {
       final List<String> ptParts = [];
@@ -591,8 +1026,6 @@ class ParallelTranslationEngine {
       int i = 0;
       while (i < inputTokens.length) {
         // Try 2-word phrase first (e.g., "ku rhula", "ndzi kombela", "cani mambo")
-        // Only match exact or phonetic multi-word/joined entries so 1-word entries
-        // never swallow two separate words via substring containment!
         WordAlignment? phraseMatch;
         if (i + 1 < inputTokens.length) {
           final bigram = '${inputTokens[i]} ${inputTokens[i + 1]}';
@@ -602,9 +1035,24 @@ class ParallelTranslationEngine {
         }
 
         if (phraseMatch != null) {
+          final typedBigram = '${inputTokens[i]} ${inputTokens[i + 1]}';
           hits.add(phraseMatch);
           ptParts.add(phraseMatch.portugueseWord.split('/').first.trim());
           enParts.add(phraseMatch.englishWord.split('/').first.trim());
+          correctedSentenceParts.add(phraseMatch.localWord);
+          if (_normalize(phraseMatch.localWord) != _normalize(typedBigram)) {
+            corrections.add(
+              WordCorrection(
+                typedWord: typedBigram,
+                suggestedWord: phraseMatch.localWord,
+                portugueseMeaning:
+                    phraseMatch.portugueseWord.split('/').first.trim(),
+                englishMeaning:
+                    phraseMatch.englishWord.split('/').first.trim(),
+                similarity: 0.88,
+              ),
+            );
+          }
           i += 2;
           continue;
         }
@@ -613,9 +1061,26 @@ class ParallelTranslationEngine {
         final match = _findLocalMatch(token, lexicon);
         if (match != null) {
           hits.add(match);
-          ptParts.add(match.portugueseWord.split('/').first.trim());
-          enParts.add(match.englishWord.split('/').first.trim());
+          final ptWord = match.portugueseWord.split('/').first.trim();
+          final enWord = match.englishWord.split('/').first.trim();
+          ptParts.add(ptWord);
+          enParts.add(enWord);
+          correctedSentenceParts.add(match.localWord);
+
+          final normMatched = _normalize(match.localWord);
+          if (normMatched != token) {
+            corrections.add(
+              WordCorrection(
+                typedWord: token,
+                suggestedWord: match.localWord,
+                portugueseMeaning: ptWord,
+                englishMeaning: enWord,
+                similarity: _wordSimilarity(token, normMatched),
+              ),
+            );
+          }
         } else {
+          correctedSentenceParts.add(token);
           if (token == 'ni' || token == 'na' || token == 'ndi') {
             ptParts.add('e');
             enParts.add('and');
@@ -647,6 +1112,9 @@ class ParallelTranslationEngine {
       if (hits.isNotEmpty) {
         final ptSentence = _capitalizeSentence(ptParts.join(' '));
         final enSentence = _capitalizeSentence(enParts.join(' '));
+        final correctedLocal = corrections.isNotEmpty
+            ? _capitalizeSentence(correctedSentenceParts.join(' '))
+            : null;
         final ratio = (hits.length / inputTokens.length).clamp(0.50, 0.94);
         return TranslationResult(
           sourceText: trimmed,
@@ -654,15 +1122,19 @@ class ParallelTranslationEngine {
           languageCode: languageCode,
           portugueseTranslation: ptSentence,
           englishTranslation: enSentence,
-          localTranslation: trimmed,
-          phoneticTranscription: buildPhoneticGuide(trimmed),
+          localTranslation: correctedLocal ?? trimmed,
+          phoneticTranscription: buildPhoneticGuide(correctedLocal ?? trimmed),
           confidence: ratio,
-          methodLabel:
-              'Alinhamento Lexical & Fonético (${hits.length} termos • ${lang.name} → PT → EN)',
+          methodLabel: corrections.isNotEmpty
+              ? 'Tolerância Ortográfica (${corrections.length} correcção • ${lang.name} → PT → EN)'
+              : 'Alinhamento Lexical & Fonético (${hits.length} termos • ${lang.name} → PT → EN)',
           matchedPassage: bestPassage,
           matchedWords: hits,
           timestamp: DateTime.now(),
           direction: direction,
+          didYouMeanText: correctedLocal,
+          spellingCorrections: corrections,
+          perceivedLanguage: perception,
         );
       }
 
@@ -681,15 +1153,15 @@ class ParallelTranslationEngine {
         matchedWords: const [],
         timestamp: DateTime.now(),
         direction: direction,
+        perceivedLanguage: perception,
       );
     } else {
-      // Reverse direction: PT or EN -> Local Mozambican Language
+      // Reverse direction: PT or EN -> Local Mozambican Language (with typo tolerance!)
       final bool isFromEnglish = direction == TranslationDirection.englishToLocal;
       final List<String> localParts = [];
 
       int i = 0;
       while (i < inputTokens.length) {
-        // Try 2-word expressions first ("bom dia", "boa noite", "por favor", "thank you", "good morning")
         WordAlignment? phraseMatch;
         if (i + 1 < inputTokens.length) {
           final bigram = '${inputTokens[i]} ${inputTokens[i + 1]}';
@@ -699,6 +1171,14 @@ class ParallelTranslationEngine {
         if (phraseMatch != null) {
           hits.add(phraseMatch);
           localParts.add(phraseMatch.localWord);
+          correctedSentenceParts.add(
+            (isFromEnglish
+                    ? phraseMatch.englishWord
+                    : phraseMatch.portugueseWord)
+                .split('/')
+                .first
+                .trim(),
+          );
           i += 2;
           continue;
         }
@@ -708,36 +1188,71 @@ class ParallelTranslationEngine {
         if (match != null) {
           hits.add(match);
           localParts.add(match.localWord);
-        } else if (token == 'e' || token == 'and') {
-          localParts.add(
-            languageCode == 'tso' || languageCode == 'vmw' ? 'ni' : 'na',
-          );
-        } else if (token == 'de' ||
-            token == 'do' ||
-            token == 'da' ||
-            token == 'of') {
-          localParts.add('wa');
-        } else if (token == 'pelo' || token == 'pela' || token == 'por' || token == 'for') {
-          localParts.add('hi');
-        } else if (token == 'o' ||
-            token == 'a' ||
-            token == 'os' ||
-            token == 'as' ||
-            token == 'the' ||
-            token == 'um' ||
-            token == 'uma') {
-          // Omit articles in Bantu languages
+          final canonicalGlobal = (isFromEnglish
+                  ? match.englishWord
+                  : match.portugueseWord)
+              .split('/')
+              .first
+              .trim();
+          correctedSentenceParts.add(canonicalGlobal);
+          final allVariants = (isFromEnglish
+                  ? match.englishWord
+                  : match.portugueseWord)
+              .split('/')
+              .map(_normalize)
+              .toSet();
+          if (!allVariants.contains(token)) {
+            corrections.add(
+              WordCorrection(
+                typedWord: token,
+                suggestedWord: canonicalGlobal,
+                portugueseMeaning: match.localWord,
+                englishMeaning: match.englishWord.split('/').first.trim(),
+                similarity: _wordSimilarity(token, _normalize(canonicalGlobal)),
+              ),
+            );
+          }
         } else {
-          localParts.add(token);
+          correctedSentenceParts.add(token);
+          if (token == 'e' || token == 'and') {
+            localParts.add(
+              languageCode == 'tso' || languageCode == 'vmw' ? 'ni' : 'na',
+            );
+          } else if (token == 'de' ||
+              token == 'do' ||
+              token == 'da' ||
+              token == 'of') {
+            localParts.add('wa');
+          } else if (token == 'pelo' ||
+              token == 'pela' ||
+              token == 'por' ||
+              token == 'for') {
+            localParts.add('hi');
+          } else if (token == 'o' ||
+              token == 'a' ||
+              token == 'os' ||
+              token == 'as' ||
+              token == 'the' ||
+              token == 'um' ||
+              token == 'uma') {
+            // Omit articles in Bantu languages
+          } else {
+            localParts.add(token);
+          }
         }
         i++;
       }
 
       final localSentence = _capitalizeSentence(localParts.join(' '));
-      final ptVersion =
-          isFromEnglish ? _pivotEnglishToPortuguese(trimmed) : trimmed;
-      final enVersion =
-          isFromEnglish ? trimmed : _pivotPortugueseToEnglish(trimmed);
+      final correctedSource = corrections.isNotEmpty
+          ? _capitalizeSentence(correctedSentenceParts.join(' '))
+          : null;
+      final ptVersion = isFromEnglish
+          ? _pivotEnglishToPortuguese(correctedSource ?? trimmed)
+          : (correctedSource ?? trimmed);
+      final enVersion = isFromEnglish
+          ? (correctedSource ?? trimmed)
+          : _pivotPortugueseToEnglish(correctedSource ?? trimmed);
 
       return TranslationResult(
         sourceText: trimmed,
@@ -754,13 +1269,18 @@ class ParallelTranslationEngine {
         confidence: hits.isNotEmpty
             ? (hits.length / inputTokens.length).clamp(0.55, 0.94)
             : 0.25,
-        methodLabel: hits.isNotEmpty
-            ? 'Tradução por Corpus Comparativo (${isFromEnglish ? "EN → PT → " : "PT → "}${lang.name})'
-            : 'Sem correspondência directa — tente palavras comuns ou adicione na Bíblia',
+        methodLabel: corrections.isNotEmpty
+            ? 'Tolerância Ortográfica (${corrections.length} correcção • ${isFromEnglish ? "EN → " : "PT → "}${lang.name})'
+            : (hits.isNotEmpty
+                ? 'Tradução por Corpus Comparativo (${isFromEnglish ? "EN → PT → " : "PT → "}${lang.name})'
+                : 'Sem correspondência directa — tente palavras comuns ou adicione na Bíblia'),
         matchedPassage: bestPassage,
         matchedWords: hits,
         timestamp: DateTime.now(),
         direction: direction,
+        didYouMeanText: correctedSource,
+        spellingCorrections: corrections,
+        perceivedLanguage: perception,
       );
     }
   }
@@ -819,7 +1339,7 @@ class ParallelTranslationEngine {
         }
       }
     }
-    if (best != null && bestSim >= 0.72) {
+    if (best != null && bestSim >= 0.66) {
       return best;
     }
 
@@ -889,7 +1409,7 @@ class ParallelTranslationEngine {
         }
       }
     }
-    if (best != null && bestSim >= 0.80) return best;
+    if (best != null && bestSim >= 0.72) return best;
     return null;
   }
 
